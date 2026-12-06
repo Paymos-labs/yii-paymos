@@ -1,0 +1,39 @@
+{
+  "name": "paymos/yii-paymos",
+  "type": "yii2-extension",
+  "description": "Official Paymos non-custodial stablecoin payment extension for Yii Framework (USDT, USDC, USD1, DAI, and gold-backed XAUT across 13 blockchains).",
+  "keywords": [
+    "yii2",
+    "yii3",
+    "extension",
+    "paymos",
+    "stablecoins",
+    "usdt",
+    "usdc",
+    "crypto",
+    "payments"
+  ],
+  "homepage": "https://paymos.io",
+  "license": "MIT",
+  "authors": [
+    {
+      "name": "Paymos Labs",
+      "email": "support@paymos.io",
+      "homepage": "https://paymos.io"
+    }
+  ],
+  "require": {
+    "php": ">=8.2",
+    "paymos/php-sdk": "^1.13"
+  },
+  "autoload": {
+    "psr-4": {
+      "Paymos\\Yii\\": "src/"
+    }
+  },
+  "support": {
+    "issues": "https://github.com/Paymos-labs/yii-paymos/issues",
+    "source": "https://github.com/Paymos-labs/yii-paymos",
+    "docs": "https://paymos.io/docs/overview"
+  }
+}
