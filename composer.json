@@ -1,7 +1,7 @@
 {
   "name": "paymos/yii-paymos",
   "type": "yii2-extension",
-  "description": "Official Paymos non-custodial stablecoin payment extension for Yii Framework (USDT, USDC, USD1, DAI, and gold-backed XAUT across 13 blockchains).",
+  "description": "Official Paymos crypto payment gateway extension for Yii Framework — accept USDT, USDC, USD1, DAI, and gold-backed XAUT across 13 mainnet networks.",
   "keywords": [
     "yii2",
     "yii3",

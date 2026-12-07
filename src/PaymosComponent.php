@@ -153,26 +153,52 @@ final class PaymosComponent
         return false;
     }
 
+    public static function stringToSign(
+        string $timestamp,
+        string $method,
+        string $path,
+        string $query = '',
+        string $body = ''
+    ): string {
+        $bodyHash = $body === '' ? '' : hash('sha256', $body);
+        return $timestamp . "\n" . strtoupper($method) . "\n" . $path . "\n" . $query . "\n" . $bodyHash;
+    }
+
+    public static function authorizationHeader(
+        string $apiKey,
+        string $apiSecret,
+        string $timestamp,
+        string $method,
+        string $path,
+        string $query = '',
+        string $body = ''
+    ): string {
+        $stringToSign = self::stringToSign($timestamp, $method, $path, $query, $body);
+        $signature = base64_encode(hash_hmac('sha256', $stringToSign, $apiSecret, true));
+        return "HMAC-SHA256 {$apiKey}:{$signature}";
+    }
+
     /**
      * @param array<string, mixed>|null $payload
      * @return array<string, mixed>
      */
-    private function request(string $method, string $path, ?array $payload = null): array
+    private function request(string $method, string $path, ?array $payload = null, string $query = ''): array
     {
         $body = $payload !== null ? json_encode($payload, JSON_THROW_ON_ERROR) : '';
         $timestamp = (string) time();
-        $stringToSign = "{$timestamp}\n{$method}\n{$path}\n\n{$body}";
-        $signature = base64_encode(hash_hmac('sha256', $stringToSign, $this->apiSecret, true));
         $headers = [
-            'Content-Type' => 'application/json',
             'Accept' => 'application/json',
-            'Authorization' => "Paymos {$this->apiKey}:{$signature}",
-            'X-Paymos-Timestamp' => $timestamp,
+            'Authorization' => self::authorizationHeader($this->apiKey, $this->apiSecret, $timestamp, $method, $path, $query, $body),
+            'X-Request-Timestamp' => $timestamp,
         ];
+        if ($body !== '') {
+            $headers['Content-Type'] = 'application/json';
+        }
 
+        $url = $this->baseUrl . $path . $query;
         if ($this->transport !== null) {
             /** @var array<string, mixed> $result */
-            $result = ($this->transport)($method, $this->baseUrl . $path, $headers, $body);
+            $result = ($this->transport)($method, $url, $headers, $body);
             return $result;
         }
 
@@ -189,7 +215,7 @@ final class PaymosComponent
                 'timeout' => 15,
             ],
         ]);
-        $raw = @file_get_contents($this->baseUrl . $path, false, $ctx);
+        $raw = @file_get_contents($url, false, $ctx);
         if ($raw === false) {
             throw new RuntimeException("Paymos HTTP request failed for {$method} {$path}");
         }

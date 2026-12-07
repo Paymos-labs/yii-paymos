@@ -24,19 +24,57 @@ function assertTrue(bool $cond, string $name): void
 assertTrue(PaymosComponent::formatAmount('99.90') === '99.9', 'formats decimal amount');
 assertTrue(PaymosComponent::formatAmount('0025.00') === '25', 'strips leading/trailing zeros');
 
+// Canonical Paymos SDK conformance vectors (plugins/sdk-conformance/contract.json)
+assertTrue(
+    PaymosComponent::authorizationHeader(
+        'pk_test_key',
+        'sk_test_secret',
+        '1700000000',
+        'POST',
+        '/v1/invoices',
+        '',
+        '{"amount":"10.00"}'
+    ) === 'HMAC-SHA256 pk_test_key:AS+pbf8GlSGee9Oh5XhpasBpXB488AGEoqjDMx+dwak=',
+    'matches canonical post_signing vector'
+);
+assertTrue(
+    PaymosComponent::authorizationHeader(
+        'pk_test_key',
+        'sk_test_secret',
+        '1700000000',
+        'POST',
+        '/v1/invoices/inv_74BPZFhr9qy9Uz2fbRkdJX/cancel',
+        '',
+        ''
+    ) === 'HMAC-SHA256 pk_test_key:3vOr/bIyVDPQWapX33E1H5tdzAseP+orHIX0q/HNuR8=',
+    'matches canonical post_empty_body_signing vector'
+);
+assertTrue(
+    PaymosComponent::authorizationHeader(
+        'pk_test_key',
+        'sk_test_secret',
+        '1700000000',
+        'GET',
+        '/v1/invoices',
+        '?limit=50&project_id=prj%2Fa&status=paid&status=paid_over',
+        ''
+    ) === 'HMAC-SHA256 pk_test_key:O8M5GGSzzJAgj5w1jDViIWS4njJvohvnZi7+twuG+e0=',
+    'matches canonical get_query_signing vector'
+);
+
 $captured = [];
 $comp = new PaymosComponent(
     [
-        'apiKey' => 'pm_test_yii',
-        'apiSecret' => 'pm_secret_yii',
-        'projectId' => 'proj_yii_1',
-        'webhookSecret' => 'whsec_yii_test',
+        'apiKey' => 'pk_test_yii',
+        'apiSecret' => 'sk_test_yii',
+        'projectId' => 'prj_yii_1',
+        'webhookSecret' => 'whsec_test_secret',
     ],
     function (string $method, string $url, array $headers, string $body) use (&$captured): array {
         $captured = ['method' => $method, 'url' => $url, 'headers' => $headers, 'body' => json_decode($body, true)];
         return [
             'invoice_id' => 'inv_yii_001',
-            'payment_url' => 'https://checkout.paymos.io/inv_yii_001',
+            'payment_url' => 'https://pay.paymos.io/i/inv_yii_001',
             'status' => 'awaiting_client',
         ];
     }
@@ -49,16 +87,17 @@ $inv = $comp->createInvoice([
     'network' => 'polygon',
 ]);
 assertTrue($inv['invoice_id'] === 'inv_yii_001', 'returns canonical invoice_id');
-assertTrue($inv['payment_url'] === 'https://checkout.paymos.io/inv_yii_001', 'returns canonical payment_url');
+assertTrue($inv['payment_url'] === 'https://pay.paymos.io/i/inv_yii_001', 'returns canonical payment_url');
 assertTrue(($captured['body']['network'] ?? '') === 'POLYGON', 'normalizes network to POLYGON');
+assertTrue(str_starts_with($captured['headers']['Authorization'] ?? '', 'HMAC-SHA256 pk_test_yii:'), 'sends HMAC-SHA256 Authorization header');
+assertTrue(ctype_digit((string) ($captured['headers']['X-Request-Timestamp'] ?? '')), 'sends X-Request-Timestamp header');
 
-$ts = time();
-$raw = json_encode(['event_id' => 'evt_yii_1', 'event_type' => 'invoice.paid']);
-$sig = hash_hmac('sha256', "{$ts}.{$raw}", 'whsec_yii_test');
-$hdr = "t={$ts},v1={$sig}";
-assertTrue($comp->verifyWebhookSignature($raw, $hdr, 300, $ts), 'verifies valid X-Webhook-Signature');
-assertTrue(!$comp->verifyWebhookSignature($raw . '!', $hdr, 300, $ts), 'rejects tampered body');
-assertTrue(!$comp->verifyWebhookSignature($raw, $hdr, 300, $ts + 600), 'rejects expired timestamp');
+// Canonical dual-v1 webhook vector
+$vecBody = '{"event_id":"evt_123","event_type":"invoice.paid","version":1,"occurred_at":1700000000,"data":{"invoice_id":"inv_123"}}';
+$vecHdr = 't=1700000000,v1=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff,v1=8f62822925c2d12af1b822edcc1e9392ce064c20d003cbbc11f131485348005b';
+assertTrue($comp->verifyWebhookSignature($vecBody, $vecHdr, 300, 1700000000), 'matches canonical dual-v1 webhook vector');
+assertTrue(!$comp->verifyWebhookSignature($vecBody . '!', $vecHdr, 300, 1700000000), 'rejects tampered body');
+assertTrue(!$comp->verifyWebhookSignature($vecBody, $vecHdr, 300, 1700000600), 'rejects expired timestamp');
 
 echo "\nResults: {$passed} passed, {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);
