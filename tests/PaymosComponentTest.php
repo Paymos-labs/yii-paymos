@@ -99,5 +99,74 @@ assertTrue($comp->verifyWebhookSignature($vecBody, $vecHdr, 300, 1700000000), 'm
 assertTrue(!$comp->verifyWebhookSignature($vecBody . '!', $vecHdr, 300, 1700000000), 'rejects tampered body');
 assertTrue(!$comp->verifyWebhookSignature($vecBody, $vecHdr, 300, 1700000600), 'rejects expired timestamp');
 
+// Duplicate and malformed webhook timestamp regressions (R10-A5-05)
+$validSig = '8f62822925c2d12af1b822edcc1e9392ce064c20d003cbbc11f131485348005b';
+assertTrue(
+    !$comp->verifyWebhookSignature($vecBody, "t=1700000000,t=1700000000,v1={$validSig}", 300, 1700000000),
+    'rejects duplicate identical t= timestamp'
+);
+assertTrue(
+    !$comp->verifyWebhookSignature($vecBody, "t=1600000000,t=1700000000,v1={$validSig}", 300, 1700000000),
+    'rejects stale then fresh duplicate t= timestamp'
+);
+assertTrue(
+    !$comp->verifyWebhookSignature($vecBody, "t=1700000000,v1={$validSig},t=1700000001", 300, 1700000000),
+    'rejects trailing duplicate t= timestamp'
+);
+assertTrue(
+    !$comp->verifyWebhookSignature($vecBody, "t=notanumber,t=1700000000,v1={$validSig}", 300, 1700000000),
+    'rejects malformed t= followed by valid t='
+);
+assertTrue(
+    !$comp->verifyWebhookSignature($vecBody, "t=1700000000,v1={$validSig},t=notanumber", 300, 1700000000),
+    'rejects valid t= followed by malformed t='
+);
+assertTrue(
+    !$comp->verifyWebhookSignature($vecBody, "t=01700000000,v1={$validSig}", 300, 1700000000),
+    'rejects leading-zero t= timestamp'
+);
+
+// baseUrl percent-encoding & non-root path hardening (R10-A5-05)
+assertTrue(
+    (new PaymosComponent(['baseUrl' => 'https://api.paymos.io']))->baseUrl === 'https://api.paymos.io',
+    'baseUrl accepts bare root'
+);
+assertTrue(
+    (new PaymosComponent(['baseUrl' => 'https://api.paymos.io/']))->baseUrl === 'https://api.paymos.io',
+    'baseUrl accepts single trailing slash'
+);
+assertTrue(
+    (new PaymosComponent(['baseUrl' => 'https://api.paymos.io:8443/']))->baseUrl === 'https://api.paymos.io:8443',
+    'baseUrl accepts port with single trailing slash'
+);
+assertTrue(
+    (new PaymosComponent(['baseUrl' => 'https://[2606:4700:4700::1111]/']))->baseUrl === 'https://[2606:4700:4700::1111]',
+    'baseUrl accepts public IPv6 with single trailing slash'
+);
+
+$badBaseUrls = [
+    'https://%6c%6f%63%61%6c%68%6f%73%74',
+    'https://%31%32%37.0.0.1',
+    'https://api.paymos.io%2Fevil.example',
+    'https://api.paymos.io/%2e%2e',
+    'https://api.paymos.io/prefix',
+    'https://api.paymos.io/v1',
+    'https://api.paymos.io/v1/',
+    'https://api.paymos.io//',
+    'https://api.paymos.io///',
+    'https:///',
+    'https://[2606:4700:4700::1111]//',
+    'https://[2606:4700:4700::1111]/v1',
+];
+foreach ($badBaseUrls as $badUrl) {
+    $threw = false;
+    try {
+        new PaymosComponent(['baseUrl' => $badUrl]);
+    } catch (InvalidArgumentException) {
+        $threw = true;
+    }
+    assertTrue($threw, "baseUrl rejects {$badUrl}");
+}
+
 echo "\nResults: {$passed} passed, {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);

@@ -127,7 +127,7 @@ final class PaymosComponent
         int $toleranceSeconds = 300,
         ?int $now = null
     ): bool {
-        if ($this->webhookSecret === '' || trim($signatureHeader) === '') {
+        if ($toleranceSeconds < 0 || $this->webhookSecret === '' || trim($signatureHeader) === '') {
             return false;
         }
         $timestamp = null;
@@ -137,10 +137,18 @@ final class PaymosComponent
             if (count($kv) !== 2) {
                 continue;
             }
-            if ($kv[0] === 't' && ctype_digit($kv[1])) {
-                $timestamp = (int) $kv[1];
-            } elseif ($kv[0] === 'v1' && $kv[1] !== '') {
-                $signatures[] = strtolower($kv[1]);
+            $k = trim($kv[0]);
+            $v = trim($kv[1]);
+            if ($k === 't') {
+                if ($timestamp !== null || preg_match('/\A(?:0|[1-9][0-9]{0,11})\z/', $v) !== 1) {
+                    return false;
+                }
+                $timestamp = (int) $v;
+            } elseif ($k === 'v1' && preg_match('/\A[0-9a-fA-F]{64}\z/', $v) === 1) {
+                if (count($signatures) >= 16) {
+                    return false;
+                }
+                $signatures[] = strtolower($v);
             }
         }
         if ($timestamp === null || $signatures === []) {
@@ -267,6 +275,9 @@ final class PaymosComponent
     private static function validateBaseUrl(string $baseUrl): string
     {
         self::assertNoHeaderInjection($baseUrl, 'baseUrl');
+        if (str_contains($baseUrl, '%')) {
+            throw new InvalidArgumentException("Paymos baseUrl must not contain percent-encoding ('%').");
+        }
         $trimmed = trim($baseUrl);
         if ($trimmed === '') {
             return self::DEFAULT_BASE_URL;
@@ -286,8 +297,13 @@ final class PaymosComponent
             throw new InvalidArgumentException('Paymos baseUrl must use the https:// scheme.');
         }
 
-        $normalized = rtrim($trimmed, '/');
-        $parsed = parse_url($normalized);
+        $rest = substr($trimmed, 8);
+        $slashPos = strpos($rest, '/');
+        if ($slashPos !== false && substr($rest, $slashPos) !== '/') {
+            throw new InvalidArgumentException('Paymos baseUrl must not include a path.');
+        }
+
+        $parsed = parse_url($trimmed);
         if (!is_array($parsed)) {
             throw new InvalidArgumentException('Paymos baseUrl is malformed.');
         }
@@ -301,6 +317,13 @@ final class PaymosComponent
             || isset($parsed['fragment'])
         ) {
             throw new InvalidArgumentException('Paymos baseUrl must not contain userinfo, query, or fragment.');
+        }
+        $rawPath = (string) ($parsed['path'] ?? '');
+        if ($rawPath !== '' && $rawPath !== '/') {
+            throw new InvalidArgumentException('Paymos baseUrl must not include a path.');
+        }
+        if (isset($parsed['port']) && ($parsed['port'] < 1 || $parsed['port'] > 65535)) {
+            throw new InvalidArgumentException('Paymos baseUrl port must be in range 1..65535.');
         }
         $host = (string) ($parsed['host'] ?? '');
         if ($host === '') {
@@ -339,6 +362,6 @@ final class PaymosComponent
             throw new InvalidArgumentException('Paymos baseUrl must not use non-canonical numeric IP literals.');
         }
 
-        return $normalized;
+        return $rawPath === '/' ? substr($trimmed, 0, -1) : $trimmed;
     }
 }
